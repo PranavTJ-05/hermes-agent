@@ -33,6 +33,8 @@ jobs:
         run: npm exec --yes --package pnpm@12.15.0 -- pnpm install --frozen-lockfile --filter hermes... --ignore-scripts
       - shell: bash
         run: |
-          cp composer.html composer-probe.tsx composer-server.mjs source/apps/desktop/
+          cp composer.html composer-probe.tsx composer-server.mjs desktop-startup-probe.mjs source/apps/desktop/
       - working-directory: source/apps/desktop
         run: node composer-server.mjs
+      - working-directory: source/apps/desktop
+        run: node desktop-startup-probe.mjs
