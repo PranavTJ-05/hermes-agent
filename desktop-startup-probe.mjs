@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
-import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
+import { mkdtempSync, readFileSync, unlinkSync, writeFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
@@ -11,6 +11,8 @@ const requirePath = resolve('../../../probe.cjs')
 const electronPath = createRequire(requirePath)('electron')
 const entry = resolve('electron/main.ts')
 const baseline = readFileSync(entry, 'utf8')
+const manifest = readFileSync('package.json', 'utf8')
+const wrapper = 'desktop-startup-entry.cjs'
 const hook = 'function registerChatWindow(window: BrowserWindow) {'
 const experimentalMenu = [
   hook,
@@ -27,6 +29,20 @@ const ui = await createServer({ server: { host: '127.0.0.1', port: 5179, strictP
 await ui.listen()
 
 try {
+  writeFileSync(wrapper, `
+    const { BrowserWindow } = require('electron')
+    const setMenu = BrowserWindow.prototype.setMenu
+    BrowserWindow.prototype.setMenu = function (menu) {
+      const result = setMenu.call(this, menu)
+      this[Symbol.for('hermes.probe.windowEditMenu')] = menu
+      return result
+    }
+    import('./dist/electron-main.mjs').catch(error => {
+      console.error(error)
+      process.exit(1)
+    })
+  `)
+  writeFileSync('package.json', JSON.stringify({ ...JSON.parse(manifest), main: wrapper }))
   for (const mode of ['baseline', 'patched']) {
     if (mode === 'patched') writeFileSync(entry, baseline.replace(hook, experimentalMenu))
     execFileSync(process.execPath, ['scripts/bundle-electron-main.mjs', '--dev'], { stdio: 'inherit' })
@@ -51,6 +67,8 @@ try {
       },
       timeout: 45000,
     })
+    app.process().stdout?.on('data', chunk => process.stdout.write(chunk))
+    app.process().stderr?.on('data', chunk => process.stderr.write(chunk))
     try {
       const page = await app.firstWindow({ timeout: 45000 })
       const editor = page.locator('[data-slot="composer-rich-input"]')
@@ -74,7 +92,7 @@ try {
           }
         })
         return { applicationMenu: Menu.getApplicationMenu()?.items.map(item => item.label) ?? null,
-          windowMenu: win.menu?.items.map(item => item.label) ?? null, menuBarVisible: win.isMenuBarVisible() }
+          windowMenu: win[Symbol.for('hermes.probe.windowEditMenu')]?.items.map(item => item.label) ?? null, menuBarVisible: win.isMenuBarVisible() }
       }, requirePath)
       assert.equal(info.menuBarVisible, false)
       assert.deepEqual(info.windowMenu, mode === 'patched' ? ['Edit'] : null)
@@ -119,5 +137,7 @@ try {
   }
 } finally {
   writeFileSync(entry, baseline)
+  writeFileSync('package.json', manifest)
+  unlinkSync(wrapper)
   await ui.close()
 }
