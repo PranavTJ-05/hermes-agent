@@ -40,7 +40,7 @@ from contextlib import contextmanager
 from contextvars import ContextVar
 from dataclasses import dataclass, replace
 from pathlib import Path
-from typing import Callable, Optional
+from typing import Any, Callable, Optional
 
 from hermes_cli.memory_provider_migration import (
     _failed_recently, _home_consent, _home_label, _install_command, _interactive,
@@ -80,17 +80,28 @@ def _layered_config(home: Path) -> dict:
 def _merged_platform_block(home: Path, name: str) -> Optional[dict]:
     """Platform *name*'s block as the gateway loader merges it for *home*: legacy ``gateway.json`` base
     layer, then config.yaml's ``gateway.platforms`` / ``platforms`` / ``gateway.<name>`` blocks and a top-level
-    ``<name>:`` block in the loader's order (managed overlay and ``${VAR}`` applied). ``None`` when no layer names it."""
+    ``<name>:`` block in the loader's order (managed overlay and ``${VAR}`` applied). ``None`` when no layer names it.
+    A config.yaml the loader cannot read or merge (a block with ``extra: null``) is left out whole, as
+    ``gateway.config._load_gateway_config_layers`` falls back to gateway.json alone."""
     from gateway import config_loader
+    try:
+        block = _yaml_merged_block(home, name)
+    except Exception:  # health: allow BLE001 -- the gateway loader's own fallback for a config.yaml it cannot process
+        logger.debug("left-core: config.yaml not merged for %s", home, exc_info=True)
+        gw_data = config_loader.load_legacy_gateway_json(home)
+        block = config_loader.merge_platform_sections(
+            {}, None, gw_data if isinstance(gw_data, dict) else {}, also=frozenset({name})).get(name)
+    return block if isinstance(block, dict) else None
+
+
+def _yaml_merged_block(home: Path, name: str) -> Any:
+    """:func:`_merged_platform_block` over every layer; raises where ``config_loader.load_yaml_layer`` would."""
+    from gateway import config_loader
+    from hermes_cli import managed_scope
     gw_data = config_loader.load_legacy_gateway_json(home)
     gw_data = gw_data if isinstance(gw_data, dict) else {}
-    try:
-        from hermes_cli import managed_scope
-        yaml_cfg = config_loader.read_yaml_layers(home)
-        managed = managed_scope.apply_managed_overlay({})
-    except Exception:  # malformed config.yaml: the gateway falls back to gateway.json alone too
-        logger.debug("left-core: unreadable config for %s", home, exc_info=True)
-        yaml_cfg, managed = {}, {}
+    yaml_cfg = config_loader.read_yaml_layers(home)
+    managed = managed_scope.apply_managed_overlay({})
     yaml_cfg = yaml_cfg if isinstance(yaml_cfg, dict) else {}
     platforms = config_loader.merge_platform_sections(
         yaml_cfg, yaml_cfg.get("gateway"), gw_data, also=frozenset({name}))
@@ -109,7 +120,7 @@ def _merged_platform_block(home: Path, name: str) -> Optional[dict]:
                           **authored.get(name, {})}  # a home_channel names a plugin's Platform
         if "enabled" in root:  # and its enabled wins
             block["enabled"] = root["enabled"]
-    return block if isinstance(block, dict) else None
+    return block
 
 
 def platform_configured_on(home: Path, name: str) -> bool:
