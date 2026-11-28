@@ -89,9 +89,15 @@ def _merged_platform_block(home: Path, name: str) -> Optional[dict]:
     except Exception:  # health: allow BLE001 -- the gateway loader's own fallback for a config.yaml it cannot process
         logger.debug("left-core: config.yaml not merged for %s", home, exc_info=True)
         gw_data = config_loader.load_legacy_gateway_json(home)
-        block = config_loader.merge_platform_sections(
-            {}, None, gw_data if isinstance(gw_data, dict) else {}, also=frozenset({name})).get(name)
+        block = _named_block(config_loader.merge_platform_sections(
+            {}, None, gw_data if isinstance(gw_data, dict) else {}, also=frozenset({name})), name)
     return block if isinstance(block, dict) else None
+
+
+def _named_block(platforms: dict, name: str) -> Any:
+    """*name*'s block of a merged ``platforms`` map. ``GatewayConfig.from_dict`` reads a key in any case
+    (``Platform._missing_``) and the last block in merged order replaces the rest."""
+    return next((platforms[k] for k in reversed(list(platforms)) if str(k).lower() == name), None)
 
 
 def _yaml_merged_block(home: Path, name: str) -> Any:
@@ -111,7 +117,7 @@ def _yaml_merged_block(home: Path, name: str) -> Any:
     managed["platforms"] = config_loader.merge_platform_sections(
         managed, managed.get("gateway"), {}, also=frozenset({name}))
     config_loader._apply_managed_extra(authored, managed, platforms)
-    block = platforms.get(name)
+    block = _named_block(platforms, name)
     root = yaml_cfg.get(name)
     if isinstance(root, dict):  # a top-level ``<name>:`` block, bridged as bridge_platform_shared_keys does: its
         from gateway.config import PlatformConfig  # adapter keys beat gateway.json's extra, not config.yaml's nested one
