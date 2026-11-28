@@ -5,7 +5,6 @@ import { resolve } from 'node:path'
 import { createRequire } from 'node:module'
 
 const require = createRequire(resolve('../../../probe.cjs'))
-await require('electron').install
 const electron = require('electron')
 const server = await createServer({ server: { host: '127.0.0.1', port: 5179, strictPort: true } })
 await server.listen()
