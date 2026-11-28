@@ -49,7 +49,20 @@ async function probe(menu) {
     }))
     win.setMenu(Menu.buildFromTemplate([{ label: 'Edit', submenu }]))
   }
-  await win.loadURL('data:text/html,<div id="editor" contenteditable></div>')
+  const composerUrl = process.env.HERMES_COMPOSER_PROBE_URL
+  win.webContents.on('console-message', (event, details) => {
+    if (details?.level === 'error') console.error(details.message)
+  })
+  await win.loadURL(composerUrl || 'data:text/html,<div id="editor" contenteditable></div>')
+  if (composerUrl) {
+    for (let iteration = 0; iteration < 90; iteration++) {
+      const ready = await win.webContents.executeJavaScript(
+        `Boolean(window.editor = document.querySelector('[data-slot="composer-rich-input"]'))`
+      )
+      if (ready) break
+      await delay(1000)
+    }
+  }
   win.show()
   win.focus()
   await delay(250)
@@ -59,7 +72,8 @@ async function probe(menu) {
   })
   const js = code => win.webContents.executeJavaScript(code, true)
   async function setup(text, select = false) {
-    await js('editor.focus(); editor.textContent = ' + JSON.stringify(text) + '; ' + (select
+    await js('editor.focus(); editor.textContent = ' + JSON.stringify(text) +
+      '; editor.dispatchEvent(new InputEvent("input", { bubbles: true })); ' + (select
       ? 'window.getSelection().selectAllChildren(editor)'
       : 'window.getSelection().collapse(editor, editor.childNodes.length)'))
   }
@@ -86,7 +100,7 @@ async function probe(menu) {
   const undo = await js('editor.textContent')
   await send(win, '^y', menu)
   const redo = await js('editor.textContent')
-  console.log(JSON.stringify({ menu, bar: win.isMenuBarVisible(), selection, copy, paste, cut, typed, undo, redo, events }))
+  console.log(JSON.stringify({ composer: Boolean(composerUrl), menu, bar: win.isMenuBarVisible(), selection, copy, paste, cut, typed, undo, redo, events }))
   win.destroy()
 }
 

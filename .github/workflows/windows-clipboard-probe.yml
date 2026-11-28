@@ -13,3 +13,22 @@ jobs:
       - run: npm install --no-save --no-audit --no-fund electron@44.10.2 koffi@2.14.1
       - shell: bash
         run: ./node_modules/.bin/electron probe.cjs
+  composer:
+    runs-on: windows-2025
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          repository: NousResearch/hermes-agent
+          ref: d71a65744c569c1cd01a713692542a8d163e106b
+          path: source
+      - run: npm install --no-save --no-audit --no-fund electron@44.10.2 koffi@2.14.1
+      - working-directory: source
+        run: npm exec --yes --package node@26.12.1 --package pnpm@12.15.0 -- pnpm install --frozen-lockfile --filter hermes...
+      - shell: bash
+        run: |
+          cp composer.html composer-probe.tsx composer-server.mjs source/apps/desktop/
+          cp probe.cjs source/
+      - working-directory: source/apps/desktop
+        run: npm exec --yes --package node@26.12.1 -- node composer-server.mjs
