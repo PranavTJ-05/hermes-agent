@@ -100,12 +100,15 @@ def _enabled_from_config(config: dict[str, Any]) -> list[str]:
     enabled = plugins_cfg.get("enabled")
     if not isinstance(enabled, list):
         return []
+    from hermes_cli.left_core_migration import legacy_plugin_alias
     disabled = plugins_cfg.get("disabled", [])
-    disabled = set(disabled) if isinstance(disabled, list) else set()
+    disabled = {d for d in disabled if isinstance(d, str)} if isinstance(disabled, list) else set()
+    # A plugin that left core is off under any of its names, as the loader's gate reads them (``gate_manifest``).
+    disabled |= {legacy_plugin_alias(d) for d in disabled} - {""}
     out: list[str] = []
     for name in enabled:
-        if (isinstance(name, str) and name and name not in out
-                and name not in disabled and name.rsplit("/", 1)[-1] not in disabled):
+        if (isinstance(name, str) and name and name not in out and name not in disabled
+                and name.rsplit("/", 1)[-1] not in disabled and legacy_plugin_alias(name) not in disabled):
             out.append(name)
     return out
 

@@ -92,7 +92,7 @@ def _merged_platform_block(home: Path, name: str) -> Optional[dict]:
         gw_data = config_loader.load_legacy_gateway_json(home)
         platforms = config_loader.merge_platform_sections(
             {}, None, gw_data if isinstance(gw_data, dict) else {}, also=spellings)
-        block = next((platforms[k] for k in reversed(list(platforms)) if k in spellings), None)
+        block = next((platforms[k] for k in reversed(list(platforms)) if str(k).lower() in spellings), None)
     return block if isinstance(block, dict) else None
 
 
@@ -113,8 +113,9 @@ def _yaml_merged_block(home: Path, name: str, spellings: frozenset) -> Any:
     managed["platforms"] = config_loader.merge_platform_sections(
         managed, managed.get("gateway"), {}, also=spellings)
     config_loader._apply_managed_extra(authored, managed, platforms)
-    # GatewayConfig.from_dict maps every spelling to one Platform: the last block in merged order replaces the rest.
-    block = next((platforms[k] for k in reversed(list(platforms)) if k in spellings), None)
+    # GatewayConfig.from_dict maps every spelling, in any case (``Platform._missing_``), to one Platform: the last
+    # block in merged order replaces the rest.
+    block = next((platforms[k] for k in reversed(list(platforms)) if str(k).lower() in spellings), None)
     root = yaml_cfg.get(name)
     if isinstance(root, dict):  # a top-level ``<name>:`` block, bridged as bridge_platform_shared_keys does: its
         from gateway.config import PlatformConfig  # adapter keys beat gateway.json's extra, not config.yaml's nested one

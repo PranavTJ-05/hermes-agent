@@ -378,6 +378,8 @@ def selected_plugin_dir(plugins_dir: Path, name: str, *, installing: Path | None
         from hermes_cli.left_core_migration import legacy_plugin_alias
         alias = legacy_plugin_alias(name)
         plugin_dir = plugins_dir / alias if alias else plugin_dir
+        if alias and installing is not None and plugin_dir.resolve() == installing.resolve():
+            return plugin_dir
     return plugin_dir if _is_directory(plugin_dir) else None
 
 
