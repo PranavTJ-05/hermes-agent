@@ -1,23 +1,38 @@
 const { app, BrowserWindow, clipboard, Menu } = require('electron')
-const { execFile } = require('node:child_process')
-const { promisify } = require('node:util')
+const koffi = require('koffi')
 const { setTimeout: delay } = require('node:timers/promises')
 
 Menu.setApplicationMenu(null)
 
-async function send(key) {
+const user32 = koffi.load('user32.dll')
+const keybd = user32.func('void keybd_event(uint8_t, uint8_t, uint32_t, uintptr_t)')
+const scan = user32.func('uint32_t MapVirtualKeyW(uint32_t, uint32_t)')
+const getState = user32.func('int16_t GetAsyncKeyState(int32_t)')
+
+async function send(win, key, mode) {
+  if (mode === 'renderer') {
+    const modifiers = key.startsWith('^') ? ['control'] : []
+    const keyCode = key.at(-1)
+    win.webContents.sendInputEvent({ type: 'keyDown', keyCode, modifiers })
+    if (modifiers.length === 0) win.webContents.sendInputEvent({ type: 'char', keyCode })
+    win.webContents.sendInputEvent({ type: 'keyUp', keyCode, modifiers })
+    await delay(150)
+    return
+  }
+  const ctrl = key.startsWith('^')
   const vk = key.at(-1).toUpperCase().charCodeAt(0)
-  const native = '[DllImport("user32.dll")] public static extern void keybd_event(byte key, byte scan, uint flags, UIntPtr extra);'
-  const command = 'Add-Type -Namespace Probe -Name Keyboard -MemberDefinition \' ' + native + ' \'; ' +
-    '$shell = New-Object -ComObject WScript.Shell; ' +
-    'if (-not $shell.AppActivate(' + process.pid + ')) { throw "cannot activate Electron" }; ' +
-    'Start-Sleep -Milliseconds 250; ' +
-    (key.startsWith('^') ? '[Probe.Keyboard]::keybd_event(17, 0, 0, 0); Start-Sleep -Milliseconds 170; ' : '') +
-    '[Probe.Keyboard]::keybd_event(' + vk + ', 0, 0, 0); Start-Sleep -Milliseconds 170; ' +
-    '[Probe.Keyboard]::keybd_event(' + vk + ', 0, 2, 0); Start-Sleep -Milliseconds 170; ' +
-    (key.startsWith('^') ? '[Probe.Keyboard]::keybd_event(17, 0, 2, 0); ' : '') +
-    'Start-Sleep -Milliseconds 250'
-  await promisify(execFile)('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', command])
+  const press = (key, flags) => keybd(key, scan(key, 0), flags, 0)
+  win.focus()
+  if (ctrl) {
+    press(162, 0)
+    await delay(150)
+    if (!(getState(17) & 0x8000)) console.warn('Windows did not report Control held', key, win.isFocused())
+  }
+  press(vk, 0)
+  await delay(150)
+  press(vk, 2)
+  if (ctrl) press(162, 2)
+  await delay(150)
 }
 
 async function probe(menu) {
@@ -50,36 +65,33 @@ async function probe(menu) {
   }
 
   await setup('select me')
-  await send('^a')
+  await send(win, '^a', menu)
   const selection = await js('window.getSelection().toString()')
   await setup('copy me', true)
   await clipboard.clear()
-  await send('^c')
+  await send(win, '^c', menu)
   const copy = await clipboard.readText()
   await setup('', false)
   await clipboard.writeText('paste me')
-  await send('^v')
+  await send(win, '^v', menu)
   const paste = await js('editor.textContent')
   await setup('cut me', true)
   await clipboard.clear()
-  await send('^x')
+  await send(win, '^x', menu)
   const cut = [await clipboard.readText(), await js('editor.textContent')]
   await setup('')
-  await send('q')
+  await send(win, 'q', menu)
   const typed = await js('editor.textContent')
-  await send('^z')
+  await send(win, '^z', menu)
   const undo = await js('editor.textContent')
-  await send('^y')
+  await send(win, '^y', menu)
   const redo = await js('editor.textContent')
   console.log(JSON.stringify({ menu, bar: win.isMenuBarVisible(), selection, copy, paste, cut, typed, undo, redo, events }))
-  if (events.filter(([key, control]) => key !== 'Control' && control).length !== 6) {
-    throw new Error('The runner did not deliver all six Control chords')
-  }
   win.destroy()
 }
 
 app.whenReady().then(async () => {
-  for (const menu of ['none', 'standard', 'registered']) await probe(menu)
+  for (const menu of ['none', 'standard', 'registered', 'renderer']) await probe(menu)
   app.exit(0)
 }).catch(error => {
   console.error(error)

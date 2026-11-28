@@ -10,6 +10,6 @@ jobs:
     timeout-minutes: 8
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
-      - run: npm install --no-save --no-audit --no-fund electron@44.10.2
+      - run: npm install --no-save --no-audit --no-fund electron@44.10.2 koffi@2.14.1
       - shell: bash
         run: ./node_modules/.bin/electron probe.cjs
