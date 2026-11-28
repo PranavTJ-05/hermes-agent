@@ -2,6 +2,9 @@ name: Windows Electron clipboard probe
 on:
   push:
     branches: [hermes-161023-windows-probe]
+concurrency:
+  group: hermes-windows-clipboard-probe
+  cancel-in-progress: true
 permissions:
   contents: read
 jobs:

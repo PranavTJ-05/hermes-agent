@@ -12,7 +12,7 @@ const electronPath = createRequire(requirePath)('electron')
 const entry = resolve('electron/main.ts')
 const baseline = readFileSync(entry, 'utf8')
 const manifest = readFileSync('package.json', 'utf8')
-const wrapper = 'desktop-startup-entry.cjs'
+const wrapper = 'desktop-startup-entry.mjs'
 const hook = 'function registerChatWindow(window: BrowserWindow) {'
 const experimentalMenu = [
   hook,
@@ -30,17 +30,14 @@ await ui.listen()
 
 try {
   writeFileSync(wrapper, `
-    const { BrowserWindow } = require('electron')
+    import { BrowserWindow } from 'electron'
     const setMenu = BrowserWindow.prototype.setMenu
     BrowserWindow.prototype.setMenu = function (menu) {
       const result = setMenu.call(this, menu)
       this[Symbol.for('hermes.probe.windowEditMenu')] = menu
       return result
     }
-    import('./dist/electron-main.mjs').catch(error => {
-      console.error(error)
-      process.exit(1)
-    })
+    await import('./dist/electron-main.mjs')
   `)
   writeFileSync('package.json', JSON.stringify({ ...JSON.parse(manifest), main: wrapper }))
   for (const mode of ['baseline', 'patched']) {
