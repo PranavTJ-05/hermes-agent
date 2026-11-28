@@ -40,4 +40,9 @@ jobs:
       - working-directory: source/apps/desktop
         run: node composer-server.mjs
       - working-directory: source/apps/desktop
-        run: node desktop-startup-probe.mjs
+        env:
+          HERMES_TESTED_COMMIT: 441bfe04a0d97984e07869f56e4cc42c5ac20c4c
+        shell: bash
+        run: |
+          git -C ../.. fetch --depth=1 https://github.com/PranavTJ-05/hermes-agent.git "$HERMES_TESTED_COMMIT"
+          node desktop-startup-probe.mjs

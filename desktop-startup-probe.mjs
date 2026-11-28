@@ -13,17 +13,12 @@ const entry = resolve('electron/main.ts')
 const baseline = readFileSync(entry, 'utf8')
 const manifest = readFileSync('package.json', 'utf8')
 const wrapper = 'desktop-startup-entry.mjs'
-const hook = 'function registerChatWindow(window: BrowserWindow) {'
-const experimentalMenu = [
-  hook,
-  '  if (IS_WINDOWS) {',
-  "    window.setMenu(Menu.buildFromTemplate([{ label: 'Edit', submenu: [",
-  "      { role: 'undo' }, { role: 'redo' }, { role: 'cut', registerAccelerator: true },",
-  "      { role: 'copy', registerAccelerator: true }, { role: 'paste', registerAccelerator: true }, { role: 'selectAll' }",
-  '    ] }]))',
-  '  }',
-].join('\n')
-assert.equal(baseline.split(hook).length, 2)
+const testedCommit = process.env.HERMES_TESTED_COMMIT
+const patched = testedCommit
+  ? execFileSync('git', ['show', `${testedCommit}:apps/desktop/electron/main.ts`], { encoding: 'utf8' })
+  : null
+assert.ok(patched && patched !== baseline, 'The PR must change the file under test')
+
 
 const ui = await createServer({ server: { host: '127.0.0.1', port: 5179, strictPort: true } })
 await ui.listen()
@@ -41,7 +36,7 @@ try {
   `)
   writeFileSync('package.json', JSON.stringify({ ...JSON.parse(manifest), main: wrapper }))
   for (const mode of ['baseline', 'patched']) {
-    if (mode === 'patched') writeFileSync(entry, baseline.replace(hook, experimentalMenu))
+    if (mode === 'patched') writeFileSync(entry, patched)
     execFileSync(process.execPath, ['scripts/bundle-electron-main.mjs', '--dev'], { stdio: 'inherit' })
     const sandbox = mkdtempSync(join(tmpdir(), 'hermes-edit-probe-'))
     const app = await _electron.launch({
@@ -125,7 +120,7 @@ try {
       const redo = await editor.textContent()
       const chords = await app.evaluate(() => globalThis.probeEvents)
       const actual = { selectAll, copy, cut, paste, undo, redo, chords }
-      console.log(JSON.stringify({ mode, ...info, ...actual }))
+      console.log(JSON.stringify({ mode, commit: mode === 'patched' ? testedCommit : null, ...info, ...actual }))
       assert.deepEqual(actual, { selectAll: 'q', copy: 'q', cut: '', paste: 'q', undo: '', redo: 'q',
         chords: ['a', 'c', 'x', 'v', 'z', 'y'] })
     } finally {
