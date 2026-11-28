@@ -17591,6 +17591,26 @@ function heldQuitForActiveWork(event: Electron.Event): boolean {
 // here, on the close event itself, catches it in time; "Quit Anyway" re-enters
 // before-quit with the latch set and falls through.
 function registerChatWindow(window: BrowserWindow) {
+  if (IS_WINDOWS) {
+    // Attach only editing commands to the frameless chat window. Electron's
+    // clipboard roles leave native accelerator registration off by default.
+    window.setMenu(
+      Menu.buildFromTemplate([
+        {
+          label: 'Edit',
+          submenu: [
+            { role: 'undo' },
+            { role: 'redo' },
+            { role: 'cut', registerAccelerator: true },
+            { role: 'copy', registerAccelerator: true },
+            { role: 'paste', registerAccelerator: true },
+            { role: 'selectAll' }
+          ]
+        }
+      ])
+    )
+  }
+
   chatWindows.add(window)
   window.on('close', (event: Electron.Event) => {
     // The tray's close-to-tray handler runs first (registered first) and
