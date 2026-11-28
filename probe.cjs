@@ -6,9 +6,17 @@ const { setTimeout: delay } = require('node:timers/promises')
 Menu.setApplicationMenu(null)
 
 async function send(key) {
-  const command = '$shell = New-Object -ComObject WScript.Shell; ' +
+  const vk = key.at(-1).toUpperCase().charCodeAt(0)
+  const native = '[DllImport("user32.dll")] public static extern void keybd_event(byte key, byte scan, uint flags, UIntPtr extra);'
+  const command = 'Add-Type -Namespace Probe -Name Keyboard -MemberDefinition \' ' + native + ' \'; ' +
+    '$shell = New-Object -ComObject WScript.Shell; ' +
     'if (-not $shell.AppActivate(' + process.pid + ')) { throw "cannot activate Electron" }; ' +
-    'Start-Sleep -Milliseconds 250; $shell.SendKeys("' + key + '"); Start-Sleep -Milliseconds 250'
+    'Start-Sleep -Milliseconds 250; ' +
+    (key.startsWith('^') ? '[Probe.Keyboard]::keybd_event(17, 0, 0, 0); Start-Sleep -Milliseconds 170; ' : '') +
+    '[Probe.Keyboard]::keybd_event(' + vk + ', 0, 0, 0); Start-Sleep -Milliseconds 170; ' +
+    '[Probe.Keyboard]::keybd_event(' + vk + ', 0, 2, 0); Start-Sleep -Milliseconds 170; ' +
+    (key.startsWith('^') ? '[Probe.Keyboard]::keybd_event(17, 0, 2, 0); ' : '') +
+    'Start-Sleep -Milliseconds 250'
   await promisify(execFile)('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', command])
 }
 
@@ -45,17 +53,17 @@ async function probe(menu) {
   await send('^a')
   const selection = await js('window.getSelection().toString()')
   await setup('copy me', true)
-  clipboard.clear()
+  await clipboard.clear()
   await send('^c')
-  const copy = clipboard.readText()
+  const copy = await clipboard.readText()
   await setup('', false)
-  clipboard.writeText('paste me')
+  await clipboard.writeText('paste me')
   await send('^v')
   const paste = await js('editor.textContent')
   await setup('cut me', true)
-  clipboard.clear()
+  await clipboard.clear()
   await send('^x')
-  const cut = [clipboard.readText(), await js('editor.textContent')]
+  const cut = [await clipboard.readText(), await js('editor.textContent')]
   await setup('')
   await send('q')
   const typed = await js('editor.textContent')
@@ -64,6 +72,9 @@ async function probe(menu) {
   await send('^y')
   const redo = await js('editor.textContent')
   console.log(JSON.stringify({ menu, bar: win.isMenuBarVisible(), selection, copy, paste, cut, typed, undo, redo, events }))
+  if (events.filter(([key, control]) => key !== 'Control' && control).length !== 6) {
+    throw new Error('The runner did not deliver all six Control chords')
+  }
   win.destroy()
 }
 
